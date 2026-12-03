@@ -466,8 +466,8 @@ class ParametrosMC:
     # ningún caller. "bayesiano" (Paso 7, src/precio_bayesiano.py): AR(1) en
     # niveles con (phi, sigma) sorteados de la posterior de FRED y nivel mu
     # de la mezcla exportación/importación; el escenario fija el peso w.
-    # Medias de las paridades según la base de venta (en verde 2,5 / 5,5;
-    # en seco 5 / 9).
+    # Medias de las paridades según la base de venta (en verde 2,5 / 4,0;
+    # en seco 5 / 7; revisión del director 2026-12).
     modo_precio: Literal["ar1", "triangular", "bayesiano"] = "ar1"
 
     # Tipo de cambio real estocástico (Paso 7): un sorteo por simulación,
@@ -507,6 +507,14 @@ class ParametrosMC:
     # (números aleatorios comunes). El OPEX se apaga con
     # `capex_opex_estocastico=False`.
     fuentes_fijas: frozenset[str] = frozenset()
+
+    # Años que se adelanta (-1) o atrasa (+1) la primera cosecha respecto
+    # del Excel (año 7): corre la curva de maduración (CURVA_PRODUCCION) y
+    # el inicio de la venta (solo con modo_precio="bayesiano"). El OPEX
+    # sigue el calendario del Excel (pre-productivo años 1-6): un atraso
+    # paga un año de OPEX productivo sin cosecha y un adelanto cosecha con
+    # OPEX pre-productivo. Revisión del director (Sobol, 2026-12).
+    desplazamiento_cosecha: int = 0
 
     semilla: int = 42
 
@@ -569,6 +577,10 @@ def _simular_veceria(params: ParametrosMC, rng: np.random.Generator) -> np.ndarr
 
 
 FUENTES_ESTOCASTICAS = ("precio", "clima", "veceria", "plantas")
+# El tipo de cambio real estocástico (factor_ars por simulación) también se
+# puede fijar en 1 con `fuentes_fijas`; no está en FUENTES_ESTOCASTICAS
+# porque solo existe cuando `factor_ars_activo(params)`.
+FUENTE_TCR = "tcr"
 
 # Rango del tipo de cambio real estocástico (ParametrosMC.factor_ars_estocastico).
 FACTOR_ARS_MIN, FACTOR_ARS_MAX = 0.8, 1.2
@@ -598,11 +610,38 @@ def simulate_factor_ars(
 
 
 def _validar_fuentes_fijas(params: ParametrosMC) -> None:
-    desconocidas = set(params.fuentes_fijas) - set(FUENTES_ESTOCASTICAS)
+    desconocidas = set(params.fuentes_fijas) - set(FUENTES_ESTOCASTICAS) - {FUENTE_TCR}
     if desconocidas:
         raise ValueError(
-            f"fuentes_fijas admite {FUENTES_ESTOCASTICAS}, recibido {sorted(desconocidas)}"
+            f"fuentes_fijas admite {(*FUENTES_ESTOCASTICAS, FUENTE_TCR)}, "
+            f"recibido {sorted(desconocidas)}"
         )
+    if params.desplazamiento_cosecha not in (-1, 0, 1):
+        raise ValueError(
+            f"desplazamiento_cosecha debe ser -1, 0 o 1; recibido {params.desplazamiento_cosecha!r}"
+        )
+
+
+def curva_base(params: ParametrosMC) -> np.ndarray:
+    """Curva de maduración (1, n_años) en kg/ha: CURVA_PRODUCCION x
+    `rendimiento_plena`, corrida `desplazamiento_cosecha` años (los años
+    que quedan fuera de la curva toman 0 antes de la cosecha y la meseta
+    después)."""
+    T, d = params.n_años, int(params.desplazamiento_cosecha)
+    n_curva = len(CURVA_PRODUCCION)
+    fracciones = [
+        0.0 if a - d < 1 else CURVA_PRODUCCION[min(a - d, n_curva)]
+        for a in range(1, T + 1)
+    ]
+    return (np.array(fracciones) * params.rendimiento_plena).reshape(1, T)
+
+
+def _fijar_tcr(params: ParametrosMC, factor_ars: np.ndarray | None) -> np.ndarray | None:
+    """None (factor 1) si "tcr" está en `fuentes_fijas`: el sorteo ya se
+    hizo, así que el consumo de `rng` no cambia."""
+    if FUENTE_TCR in params.fuentes_fijas:
+        return None
+    return factor_ars
 
 
 def medias_climaticas(params: ParametrosMC) -> tuple[np.ndarray, np.ndarray]:
@@ -676,7 +715,7 @@ def _fijar_precio(
     if isinstance(precio_params, ParametrosPrecioBayes):
         # Precio fijo = nivel esperado E[mu] en los años con venta.
         trayectoria = precio_params.nivel_esperado() * mascara_venta(
-            params.n_años, precio_params.es_verde()
+            params.n_años, precio_params.es_verde(), precio_params.desplazamiento_venta
         )
     elif precio_params is not None and params.modo_precio == "ar1":
         trayectoria = precio_params.trayectoria_base(params.n_años)
@@ -743,9 +782,7 @@ def simulate_yields_antitetico(params: ParametrosMC, rng: np.random.Generator) -
     """
     n, T = params.n_simulaciones, params.n_años
 
-    curva_base = np.array(
-        [CURVA_PRODUCCION[a] * params.rendimiento_plena for a in range(1, T + 1)]
-    ).reshape(1, T)
+    curva = curva_base(params)
 
     # --- Vecería: cadena de Markov, uniformes antitéticos aplicados en cada paso ---
     u_estado = _generar_uniformes_antiteticos(n, (T,), rng)
@@ -812,7 +849,7 @@ def simulate_yields_antitetico(params: ParametrosMC, rng: np.random.Generator) -
     supervivencia = 1.0 - beta_dist.ppf(u_supervivencia, params.plantas_alpha, params.plantas_beta)
 
     return _combinar_factores(
-        params, curva_base, factor_veceria, factor_frio, factor_calor, supervivencia
+        params, curva, factor_veceria, factor_frio, factor_calor, supervivencia
     )
 
 
@@ -889,9 +926,7 @@ def simulate_yields(params: ParametrosMC, rng: np.random.Generator) -> np.ndarra
     """
     n, T = params.n_simulaciones, params.n_años
 
-    curva_base = np.array(
-        [CURVA_PRODUCCION[a] * params.rendimiento_plena for a in range(1, T + 1)]
-    ).reshape(1, T)
+    curva = curva_base(params)
 
     factor_veceria = _simular_veceria(params, rng)
 
@@ -926,7 +961,7 @@ def simulate_yields(params: ParametrosMC, rng: np.random.Generator) -> np.ndarra
     supervivencia = 1.0 - rng.beta(params.plantas_alpha, params.plantas_beta, (n, 1))
 
     return _combinar_factores(
-        params, curva_base, factor_veceria, factor_frio, factor_calor, supervivencia
+        params, curva, factor_veceria, factor_frio, factor_calor, supervivencia
     )
 
 
@@ -975,11 +1010,19 @@ def _resolver_precio_params(
     del escenario si `precio_params` es None), con la misma regla para
     `venta_verde` (fija las medias de las paridades).
     """
+    d = int(params.desplazamiento_cosecha)
     if params.modo_precio == "bayesiano":
         if precio_params is None:
-            return ParametrosPrecioBayes(escenario=params.escenario, venta_verde=costos.venta_verde)
+            return ParametrosPrecioBayes(
+                escenario=params.escenario, venta_verde=costos.venta_verde,
+                desplazamiento_venta=d,
+            )
         if not isinstance(precio_params, ParametrosPrecioBayes):
             raise TypeError("modo_precio='bayesiano' requiere ParametrosPrecioBayes")
+        if precio_params.desplazamiento_venta != d:
+            precio_params = replace(precio_params, desplazamiento_venta=d)
+    elif d != 0:
+        raise ValueError("desplazamiento_cosecha != 0 solo está implementado con modo_precio='bayesiano'")
     elif isinstance(precio_params, ParametrosPrecioBayes):
         raise TypeError("ParametrosPrecioBayes requiere modo_precio='bayesiano'")
     elif precio_params is None:
@@ -1407,7 +1450,7 @@ def run_monte_carlo(
     opex_mult = simulate_opex_multiplicador(
         params.n_simulaciones, costos, rng, params.capex_opex_estocastico
     )
-    factor_ars = simulate_factor_ars(params, rng)
+    factor_ars = _fijar_tcr(params, simulate_factor_ars(params, rng))
 
     return _orquestar_resultado(yields, prices, params, costos, capex_extra, opex_mult, factor_ars)
 
@@ -1450,7 +1493,7 @@ def run_monte_carlo_antitetico(
     opex_mult = simulate_opex_multiplicador_antitetico(
         params.n_simulaciones, costos, rng, params.capex_opex_estocastico
     )
-    factor_ars = simulate_factor_ars(params, rng, antitetico=True)
+    factor_ars = _fijar_tcr(params, simulate_factor_ars(params, rng, antitetico=True))
 
     return _orquestar_resultado(yields, prices, params, costos, capex_extra, opex_mult, factor_ars)
 

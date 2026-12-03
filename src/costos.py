@@ -161,8 +161,10 @@ class ParametrosCostos:
                 "triangular(1-d, 1, 1+d) de simulate_opex_multiplicador() "
                 "puede sortear un multiplicador <= 0."
             )
-        if self.capex_factor <= 0:
-            raise ValueError(f"capex_factor debe ser > 0; recibido {self.capex_factor!r}")
+        # capex_factor = 0 se admite: cota de CAPEX -100 % (revisión del
+        # director); el valor residual de la tierra no depende de él.
+        if self.capex_factor < 0:
+            raise ValueError(f"capex_factor debe ser >= 0; recibido {self.capex_factor!r}")
         if self.factor_ars <= 0:
             raise ValueError(f"factor_ars debe ser > 0; recibido {self.factor_ars!r}")
         if self.hectareas <= 0:

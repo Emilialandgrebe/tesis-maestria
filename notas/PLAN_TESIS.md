@@ -2228,6 +2228,48 @@ quebrantos sí −2.836.458,08 (TIR 1,42 %), sin quebrantos −2.946.760,77
 (0,73 %), quebrantos + activación del OPEX pre-productivo −2.818.954,11
 (1,67 %), sin quebrantos + activación −2.891.846,60 (1,23 %).
 
+### Revisión del director (2026-12-03, rama `revision-director`)
+
+Semilla 42 y 10.000 simulaciones antitéticas salvo indicación.
+
+- **Prior de mu:** paridades 2,5 (exportación) y 4,0 (importación) USD/kg
+  verde, desvío log 0,10 (antes 2,5 / 5,5); en seco 5 / 7. Regímenes:
+  exportador w = 1 (E[mu] 2,5), mixto 0,5 (3,25), importador 0 (4,0); los
+  nombres del Excel se mapean pesimista = exportador, base = mixto,
+  optimista = importador. El AR(1) determinístico sigue en 2,5 / 4 / 5,5 (5,5
+  = "mercado protegido"). Nuevas opciones: `phi_fijo` / `sigma_fijo`,
+  `ParametrosMC.desplazamiento_cosecha` (-1/0/+1, solo bayesiano; el OPEX
+  sigue el calendario del Excel), fuente fija `"tcr"`, `capex_factor = 0`.
+- **Tabla 9** (`scripts/tabla9_bayes.py`, `outputs/tabla9_bayes.csv`): con
+  mu = 4 el VAN medio casi no cambia entre AR(1), mediana y posterior
+  (−2,85 M); la incertidumbre de phi y sigma abre la dispersión (desvío
+  512k → 564k → 635k; CVaR 10 % −3,69 → −3,74 → −3,85 M) y la del nivel
+  dentro del régimen importador la abre un poco más (670k, CVaR −3,90 M). La
+  mezcla mueve la media: mixto −3,29 M, exportador −3,72 M. TCR suma
+  ~60-70k de desvío y ~150-190k al CVaR. P(VAN<0) ≥ 99,8 % en todas.
+- **Predictiva** (P95/P5 del precio, año 20): AR(1) 2,34; mediana 2,55;
+  posterior 2,92; importador 3,10; mixto 3,86; exportador 3,10. Figura
+  `10_fan_chart_ar_vs_bayesiano.png`.
+- **Sobol** (`analizar_sobol_revision`, 8 variables, tasa 14,23 % y 120 ha
+  fijas, n_base 256, bootstrap 100): ST del VAN medio: rendimiento 0,32,
+  TCR 0,22, desplazamiento de cosecha 0,18, w 0,17, CAPEX 0,16; kappas y
+  vecería ≈ 0. ST del CVaR 10 %: TCR 0,39, CAPEX 0,26, rendimiento 0,19,
+  cosecha 0,11, w 0,09. ΣS1 0,94-0,95.
+- **Sustitutos** (2.400 / 600 LHS independientes): LightGBM gana (R² test
+  0,993 en VAN medio y CVaR; RMSE 57k y 45k). Permutación y ST dan el mismo
+  ranking. Sobol con N = 2^14 sobre LightGBM reproduce el directo (diferencias
+  ≤ 0,02). **Frontera:** el VAN medio es negativo en TODO el dominio (máximo
+  del dataset −1,10 M; con el resto en su extremo favorable −1,17 M en la
+  grilla w × rendimiento): no hay curva VAN = 0 ni CVaR = 0 dentro de
+  2.000-4.000 kg/ha con E[mu] ≤ 4.
+- **Varianza** (bayes importador + TCR): al quitar / sola: precio 0,71 /
+  0,71, TCR 0,16 / 0,16, OPEX 0,07 / 0,06, plantas 0,04 / 0,04, clima 0,02
+  / 0,03, vecería 0,01 / 0,01; sumas 1,015 / 1,007 (AR: 1,000 / 1,007).
+- **Cotas:** CAPEX −100 % VAN −645.967 (TIR 7,8 %); OPEX −100 % −117.892.
+- **Secado** (`scripts/secado.py`): conversión 0,50 / 0,43 / 0,33 → VAN
+  −3,24 / −3,51 / −3,92 M, TIR −2,4 / −6,0 / −16,0 %, precio seco para VAN =
+  0: 19,45 / 22,55 / 29,26 USD/kg seco.
+
 ### Paso 7 — próximos pasos (anotados 2026-11-19, sin implementar)
 
 1. **Precio bayesiano** (pedido de Ezequiel). Poner priors sobre los

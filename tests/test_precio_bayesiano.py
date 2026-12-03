@@ -17,6 +17,7 @@ from src.monte_carlo import ParametrosMC, run_monte_carlo, run_monte_carlo_antit
 from src.precio_bayesiano import (  # noqa: E402
     MEDIAS_PARIDAD,
     PESO_POR_ESCENARIO,
+    PESO_POR_REGIMEN,
     RUTA_POSTERIOR,
     ParametrosPrecioBayes,
     cargar_posterior,
@@ -43,18 +44,26 @@ def test_posterior_en_soporte_de_la_prior():
 
 
 def test_pesos_y_niveles_de_los_escenarios():
-    """Pesimista w = 1, base 0,5, optimista 0. En verde (caso base) E[mu] =
-    2,5 / 4 / 5,5 USD/kg verde (bloque 9); en seco 5 / 7 / 9 (bloque 6)."""
-    assert PESO_POR_ESCENARIO == {"pesimista": 1.0, "base": 0.5, "optimista": 0.0}
-    assert MEDIAS_PARIDAD == {True: (2.5, 5.5), False: (5.0, 9.0)}
-    for escenario, verde, seco in (("pesimista", 2.5, 5.0), ("base", 4.0, 7.0), ("optimista", 5.5, 9.0)):
-        assert ParametrosPrecioBayes(escenario=escenario).nivel_esperado() == pytest.approx(verde)
-        assert ParametrosPrecioBayes(escenario=escenario, venta_verde=False).nivel_esperado() == pytest.approx(seco)
-    assert ParametrosPrecioBayes(peso_exportacion=0.25).nivel_esperado() == pytest.approx(4.75)
-    assert ParametrosPrecioBayes(peso_exportacion=0.25, venta_verde=False).nivel_esperado() == pytest.approx(8.0)
+    """Revisión del director (2026-12): paridades 2,5 / 4,0 en verde (5 / 7
+    en seco). Exportador w = 1, mixto 0,5, importador 0; los nombres del
+    Excel se mapean pesimista = exportador, base = mixto, optimista =
+    importador. En verde E[mu] = 2,5 / 3,25 / 4,0."""
+    assert PESO_POR_REGIMEN == {"exportador": 1.0, "mixto": 0.5, "importador": 0.0}
+    assert {k: PESO_POR_ESCENARIO[k] for k in ("pesimista", "base", "optimista")} == {
+        "pesimista": 1.0, "base": 0.5, "optimista": 0.0}
+    assert MEDIAS_PARIDAD == {True: (2.5, 4.0), False: (5.0, 7.0)}
+    for escenario, regimen, verde, seco in (
+        ("pesimista", "exportador", 2.5, 5.0), ("base", "mixto", 3.25, 6.0),
+        ("optimista", "importador", 4.0, 7.0),
+    ):
+        for nombre in (escenario, regimen):
+            assert ParametrosPrecioBayes(escenario=nombre).nivel_esperado() == pytest.approx(verde)
+            assert ParametrosPrecioBayes(escenario=nombre, venta_verde=False).nivel_esperado() == pytest.approx(seco)
+    assert ParametrosPrecioBayes(peso_exportacion=0.25).nivel_esperado() == pytest.approx(3.625)
+    assert ParametrosPrecioBayes(peso_exportacion=0.25, venta_verde=False).nivel_esperado() == pytest.approx(6.5)
 
 
-@pytest.mark.parametrize("escenario, nivel", [("pesimista", 2.5), ("base", 4.0), ("optimista", 5.5)])
+@pytest.mark.parametrize("escenario, nivel", [("pesimista", 2.5), ("base", 3.25), ("optimista", 4.0)])
 def test_media_del_precio_igual_al_nivel(escenario, nivel):
     """Lognormales centradas en la media y corrección de convexidad por
     simulación: E[precio_t] = E[mu] en todos los años con venta."""
@@ -72,7 +81,7 @@ def test_mezcla_bimodal_con_peso():
     )
     assert par["exportacion"].mean() == pytest.approx(0.3, abs=0.01)
     assert par.loc[par["exportacion"], "mu"].mean() == pytest.approx(2.5, rel=0.01)
-    assert par.loc[~par["exportacion"], "mu"].mean() == pytest.approx(5.5, rel=0.01)
+    assert par.loc[~par["exportacion"], "mu"].mean() == pytest.approx(4.0, rel=0.01)
     assert np.log(par.loc[par["exportacion"], "mu"]).std() == pytest.approx(0.10, rel=0.03)
 
 
@@ -111,9 +120,9 @@ def test_mascara_venta_años_7_a_20():
 
 @pytest.mark.parametrize("runner", [run_monte_carlo, run_monte_carlo_antitetico], ids=lambda f: f.__name__)
 def test_motor_modo_bayesiano(runner):
-    """Caso base en verde (E = 4 USD/kg verde) y alternativa en seco (7)."""
+    """Régimen mixto (escenario base): E = 3,25 USD/kg verde; en seco 6."""
     params = ParametrosMC(n_simulaciones=2_000, modo_precio="bayesiano")
-    for costos, nivel in ((ParametrosCostos(), 4.0), (ParametrosCostos(venta_verde=False), 7.0)):
+    for costos, nivel in ((ParametrosCostos(), 3.25), (ParametrosCostos(venta_verde=False), 6.0)):
         df = runner(params, costos)
         precio12 = df.loc[df["año"] == 12, "precio_usd_kg"]
         assert precio12.mean() == pytest.approx(nivel, rel=0.03)
@@ -137,7 +146,7 @@ def test_precio_fijo_usa_el_nivel_esperado():
                      fuentes_fijas=frozenset({"precio"})),
         ParametrosCostos(),
     )
-    np.testing.assert_allclose(df.loc[df["año"] >= 7, "precio_usd_kg"], 5.5)
+    np.testing.assert_allclose(df.loc[df["año"] >= 7, "precio_usd_kg"], 4.0)
 
 
 # ---------------------------------------------------------------------------
@@ -233,3 +242,86 @@ def test_factor_ars_estocastico_agrega_dispersion():
     assert con["van_neto_usd"].std() > sin["van_neto_usd"].std()
     # Media ~igual: E[u] = 1 y el VAN es casi lineal en u.
     assert con["van_neto_usd"].mean() == pytest.approx(sin["van_neto_usd"].mean(), rel=0.03)
+
+
+# ---------------------------------------------------------------------------
+# Revisión del director (2026-12)
+# ---------------------------------------------------------------------------
+
+def test_phi_sigma_fijos_y_mu_fijo():
+    """phi y sigma fijos reemplazan la posterior; desvío 0 con medias iguales
+    fija mu. El consumo de rng no cambia (mismos Z)."""
+    pp = ParametrosPrecioBayes(media_exportacion=4.0, media_importacion=4.0,
+                               desvio_log_paridad=0.0, phi_fijo=0.87, sigma_fijo=0.14)
+    precios, par = simulate_prices_bayes_antitetico(
+        2_000, N_AÑOS, pp, np.random.default_rng(0), devolver_parametros=True)
+    assert (par["phi"] == 0.87).all() and (par["sigma"] == 0.14).all()
+    np.testing.assert_allclose(par["mu"], 4.0)
+    libre = simulate_prices_bayes_antitetico(
+        2_000, N_AÑOS, ParametrosPrecioBayes(media_exportacion=4.0, media_importacion=4.0,
+                                              desvio_log_paridad=0.0), np.random.default_rng(0))
+    assert precios.shape == libre.shape
+    with pytest.raises(ValueError):
+        ParametrosPrecioBayes(desvio_log_paridad=-0.1)
+
+
+def test_mascara_venta_desplazada():
+    np.testing.assert_array_equal(np.flatnonzero(mascara_venta(N_AÑOS, desplazamiento=-1)), np.arange(5, 20))
+    np.testing.assert_array_equal(np.flatnonzero(mascara_venta(N_AÑOS, desplazamiento=1)), np.arange(7, 20))
+
+
+@pytest.mark.parametrize("d", [-1, 1])
+def test_desplazamiento_cosecha_corre_curva_y_venta(d):
+    from src.monte_carlo import CURVA_PRODUCCION, curva_base
+
+    p = ParametrosMC(n_simulaciones=200, modo_precio="bayesiano", desplazamiento_cosecha=d)
+    curva = curva_base(p)[0] / p.rendimiento_plena
+    primero = 7 + d
+    assert curva[primero - 2] == 0.0 and curva[primero - 1] == pytest.approx(CURVA_PRODUCCION[7])
+    assert curva[-1] == pytest.approx(CURVA_PRODUCCION[20])
+    df = run_monte_carlo_antitetico(p, ParametrosCostos())
+    años_con_precio = df.loc[df["precio_usd_kg"] > 0, "año"].unique()
+    assert años_con_precio.min() == primero
+    años_con_rto = df.loc[df["rendimiento_kg_ha"] > 0, "año"].unique()
+    assert años_con_rto.min() == primero
+    with pytest.raises(ValueError):
+        run_monte_carlo(ParametrosMC(n_simulaciones=10, desplazamiento_cosecha=d), ParametrosCostos())
+
+
+def test_fuente_tcr_fija_no_cambia_el_resto():
+    """"tcr" en fuentes_fijas = factor_ars 1 con el mismo consumo de rng."""
+    from src.monte_carlo import resumen_financiero
+
+    c = ParametrosCostos()
+    kw = dict(n_simulaciones=400, modo_precio="bayesiano")
+    fijo = run_monte_carlo_antitetico(ParametrosMC(**kw, fuentes_fijas=frozenset({"tcr"})), c)
+    sin = run_monte_carlo_antitetico(ParametrosMC(**kw, factor_ars_estocastico=False), c)
+    # Mismo precio y rendimiento que la corrida con TCR activo (rng común).
+    con = run_monte_carlo_antitetico(ParametrosMC(**kw), c)
+    np.testing.assert_array_equal(fijo["precio_usd_kg"], con["precio_usd_kg"])
+    np.testing.assert_allclose(resumen_financiero(fijo, c)["van_neto_usd"].std(),
+                               resumen_financiero(sin, c)["van_neto_usd"].std(), rtol=0.05)
+
+
+def test_capex_factor_cero_admitido():
+    c = ParametrosCostos(capex_factor=0.0)
+    assert c.capex_inicial == 0.0
+    assert c.valor_residual > 0
+    with pytest.raises(ValueError):
+        ParametrosCostos(capex_factor=-0.1)
+
+
+def test_evaluar_revision_y_discretizacion():
+    from src.sensibilidad import PROBLEMA_SOBOL_REVISION, _discretizar_desplazamiento, evaluar_revision
+
+    np.testing.assert_array_equal(_discretizar_desplazamiento([-1.5, -0.51, -0.49, 0.49, 0.5, 1.5]),
+                                  [-1, -1, 0, 0, 1, 1])
+    assert PROBLEMA_SOBOL_REVISION["num_vars"] == len(PROBLEMA_SOBOL_REVISION["names"]) == 8
+    base = dict(peso_exportacion=0.0, rendimiento_plena_kg_ha=3000, factor_ars=1.0, capex_extra_pct=0.0,
+                precision_factor_frio=15, precision_factor_calor=15, p_bajo_si_alto=0.65,
+                desplazamiento_cosecha=0.0)
+    r = evaluar_revision(base, n_simulaciones=200)
+    assert r["cvar_10_usd"] < r["van_neto_medio_usd"] < 0
+    # Más rendimiento y menos CAPEX suben el VAN medio.
+    mejor = evaluar_revision({**base, "rendimiento_plena_kg_ha": 4000, "capex_extra_pct": -0.2}, 200)
+    assert mejor["van_neto_medio_usd"] > r["van_neto_medio_usd"]

@@ -115,7 +115,7 @@ def palancas() -> pd.DataFrame:
     van_base = van()
     filas.append({"tipo": "van_base", "valor": van_base})
 
-    r_capex = _raiz(lambda r: van(reduccion_capex=r), 0.0, 0.99)
+    r_capex = _raiz(lambda r: van(reduccion_capex=r), 0.0, 1.0)
     r_opex = _raiz(lambda r: van(reduccion_opex=r), 0.0, 1.0)
     tir_base = tir()
     filas += [
@@ -127,8 +127,12 @@ def palancas() -> pd.DataFrame:
     filas.append({"tipo": "chequeo_van_a_la_tir", "valor": van(tasa=tir_base)})
     # Cuando una palanca sola no alcanza (NaN arriba): VAN en su extremo.
     filas += [
-        {"tipo": "van_con_capex_menos_99pct", "valor": van(reduccion_capex=0.99)},
+        # Cotas (revisión del director, 2026-12): -100 % de CAPEX
+        # (capex_factor = 0; antes se informaba -99 %) y -100 % de OPEX.
+        {"tipo": "van_con_capex_menos_100pct", "valor": van(reduccion_capex=1.0)},
+        {"tipo": "tir_con_capex_menos_100pct", "valor": tir(reduccion_capex=1.0)},
         {"tipo": "van_con_opex_menos_100pct", "valor": van(reduccion_opex=1.0)},
+        {"tipo": "tir_con_opex_menos_100pct", "valor": tir(reduccion_opex=1.0)},
     ]
     # Precio en verde que da VAN = 0, para cada reducción de CAPEX de la grilla.
     for r in REDUCCIONES_CAPEX:

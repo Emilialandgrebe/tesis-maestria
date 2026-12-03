@@ -46,12 +46,17 @@ Tercer argumento, especificación del precio:
 Las dos planas miden cuánto del resultado depende de la suba real de la
 trayectoria.
 
+- `bayes_importador` (revisión del director, 2026-12): precio bayesiano,
+  régimen importador (w = 0, E[mu] = 4,0), con el tipo de cambio real
+  estocástico activo y sumado como sexta fuente (`tcr`, fijado en 1 con
+  `fuentes_fijas`). "Precio fijo" = E[mu] = 4 en los años con venta.
+
 Cuarto argumento opcional, escenario de estrés climático
 (`ParametrosMC.estres_climatico`): `puntual`, `extremo` o `solo_frio_extremo` (pendiente de Sen
 de ERA5-Land o extremo de su IC95%). Sin él, clima sin tendencia.
 
 Uso:
-    python scripts/descomponer_varianza.py [escenario] [n_simulaciones] [niveles|retornos|niveles_plano|niveles_plano_8] [puntual|extremo|solo_frio_extremo]
+    python scripts/descomponer_varianza.py [escenario] [n_simulaciones] [niveles|retornos|niveles_plano|niveles_plano_8|bayes_importador] [puntual|extremo|solo_frio_extremo]
 """
 
 from __future__ import annotations
@@ -69,12 +74,14 @@ if str(RAIZ) not in sys.path:
 
 from src.costos import ParametrosCostos  # noqa: E402
 from src.monte_carlo import (  # noqa: E402
+    FUENTE_TCR,
     FUENTES_ESTOCASTICAS,
     ParametrosMC,
     resumen_financiero,
     run_monte_carlo_antitetico,
 )
 from src.modelo_v2 import cargar_modelo_v2  # noqa: E402
+from src.precio_bayesiano import ParametrosPrecioBayes  # noqa: E402
 from src.precio_estocastico import ParametrosPrecioAR1, precio_retornos_estres  # noqa: E402
 
 FUENTES = (*FUENTES_ESTOCASTICAS, "opex")
@@ -98,6 +105,8 @@ def _van(
 
 
 def _precio(escenario: str, especificacion: str, n_años: int) -> ParametrosPrecioAR1:
+    if especificacion == "bayes_importador":
+        return ParametrosPrecioBayes(escenario="importador")
     if especificacion == "niveles":
         return ParametrosPrecioAR1(escenario=escenario)
     if especificacion == "retornos":
@@ -124,18 +133,21 @@ def descomponer(
 ):
     """Retorna (corridas, fracciones): una fila por corrida con media, desvío
     y P(VAN<0), y una fila por fuente con las dos fracciones de varianza."""
+    bayes = especificacion == "bayes_importador"
     params = ParametrosMC(
         n_simulaciones=n_simulaciones, escenario=escenario, semilla=semilla,
         estres_climatico=estres_variante is not None,
         estres_variante=estres_variante or "puntual",
+        **(dict(modo_precio="bayesiano", factor_ars_estocastico=True) if bayes else {}),
     )
     precio_params = _precio(escenario, especificacion, params.n_años)
-    todas = set(FUENTES)
+    fuentes = (*FUENTES, FUENTE_TCR) if bayes else FUENTES
+    todas = set(fuentes)
 
     vans: dict[str, np.ndarray] = {"todo activo": _van(params, set(), precio_params)}
-    for f in FUENTES:
+    for f in fuentes:
         vans[f"sin {f}"] = _van(params, {f}, precio_params)
-    for f in FUENTES:
+    for f in fuentes:
         vans[f"solo {f}"] = _van(params, todas - {f}, precio_params)
     vans["todo fijo"] = _van(params, todas, precio_params)
 
@@ -160,7 +172,7 @@ def descomponer(
 
     var_total, var_total_b = _var(vans["todo activo"]), _var(vans["todo activo"], idx)
     filas = []
-    for f in FUENTES:
+    for f in fuentes:
         quitar = 1 - _var(vans[f"sin {f}"]) / var_total
         quitar_b = 1 - _var(vans[f"sin {f}"], idx) / var_total_b
         sola = _var(vans[f"solo {f}"]) / var_total

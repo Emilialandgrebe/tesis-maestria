@@ -479,3 +479,154 @@ def analizar_sobol_bayes(
         ruta_salida.with_name(ruta_salida.stem + "_evaluaciones.parquet"))
     print(f"Guardado en {ruta_salida}")
     return combinado
+
+
+# ---------------------------------------------------------------------------
+# Sobol de la revisión del director (2026-12): precio bayesiano + TCR
+# ---------------------------------------------------------------------------
+
+# 8 variables; tasa fija en 14,23 % (la del Excel) y superficie en 120 ha.
+# - peso_exportacion w: mezcla del nivel mu (en verde 2,5 con w = 1, 4,0
+#   con w = 0; ver src/precio_bayesiano.py).
+# - rendimiento_plena_kg_ha: kg verdes/ha a plena producción (el 3.000 del
+#   Excel); escala `ParametrosMC.rendimiento_plena` (toda la curva).
+# - factor_ars: tipo de cambio real sobre los costos en pesos.
+# - capex_extra_pct: recargo simétrico sobre todo el CAPEX (capex_factor =
+#   1 + pct).
+# - desplazamiento_cosecha: año de la primera cosecha -1 / 0 / +1. Es
+#   DISCRETA: Sobol la muestrea continua en [-1,5; 1,5] y se redondea
+#   (`_discretizar_desplazamiento`), así cada valor tiene probabilidad 1/3.
+PROBLEMA_SOBOL_REVISION: dict = {
+    "num_vars": 8,
+    "names": [
+        "peso_exportacion",
+        "rendimiento_plena_kg_ha",
+        "factor_ars",
+        "capex_extra_pct",
+        "precision_factor_frio",
+        "precision_factor_calor",
+        "p_bajo_si_alto",
+        "desplazamiento_cosecha",
+    ],
+    "bounds": [
+        [0.0, 1.0],
+        [2000.0, 4000.0],
+        [0.8, 1.2],
+        [-0.20, 0.20],
+        [5.0, 30.0],
+        [5.0, 30.0],
+        [0.50, 0.80],
+        [-1.5, 1.5],
+    ],
+}
+METRICAS_REVISION = ("van_neto_medio_usd", "cvar_10_usd", "prob_van_negativo", "van_std_usd")
+RUTA_SOBOL_REVISION = (
+    Path(__file__).resolve().parents[1] / "data" / "processed" / "sobol_indices_revision.parquet"
+)
+
+
+def _discretizar_desplazamiento(x: float | np.ndarray) -> np.ndarray:
+    """[-1,5; 1,5] -> {-1, 0, 1} (tercios iguales)."""
+    return np.clip(np.floor(np.asarray(x, dtype=float) + 0.5), -1, 1).astype(int)
+
+
+def evaluar_revision(valores: dict, n_simulaciones: int = 1_000, semilla: int = 42) -> dict:
+    """
+    Una corrida completa (bayesiano, `run_monte_carlo_antitetico`) con los
+    valores de PROBLEMA_SOBOL_REVISION; devuelve VAN medio, CVaR 10 %,
+    P(VAN<0) y desvío de la MISMA corrida. Mismo criterio que
+    `_evaluar_bayes`: semilla fija, OPEX sin ruido, factor_ars barrido (no
+    sorteado), tasa del Excel y 120 ha. La usan Sobol y el dataset de los
+    sustitutos (src/dataset_ml.py).
+    """
+    from src.monte_carlo import RENDIMIENTO_IDEAL_KG_HA, RENDIMIENTO_VALIDADO_KG_HA
+    from src.precio_bayesiano import ParametrosPrecioBayes
+
+    d = int(_discretizar_desplazamiento(valores["desplazamiento_cosecha"]))
+    params = ParametrosMC(
+        n_simulaciones=n_simulaciones,
+        hectareas=HECTAREAS_PLAN,
+        rendimiento_plena=RENDIMIENTO_IDEAL_KG_HA
+        * float(valores["rendimiento_plena_kg_ha"]) / RENDIMIENTO_VALIDADO_KG_HA,
+        precision_factor_frio=float(valores["precision_factor_frio"]),
+        precision_factor_calor=float(valores["precision_factor_calor"]),
+        p_bajo_si_alto=float(valores["p_bajo_si_alto"]),
+        semilla=semilla,
+        capex_opex_estocastico=False,
+        correlacionar_frio_calor=False,
+        modo_precio="bayesiano",
+        factor_ars_estocastico=False,
+        desplazamiento_cosecha=d,
+    )
+    costos = ParametrosCostos(
+        hectareas=HECTAREAS_PLAN,
+        capex_factor=1.0 + float(valores["capex_extra_pct"]),
+        factor_ars=float(valores["factor_ars"]),
+    )
+    df = run_monte_carlo_antitetico(
+        params, costos, ParametrosPrecioBayes(peso_exportacion=float(valores["peso_exportacion"]))
+    )
+    van = resumen_financiero(df, costos)["van_neto_usd"].to_numpy()
+    n_peores = max(1, int(np.ceil(0.10 * len(van))))
+    return {
+        "van_neto_medio_usd": float(van.mean()),
+        "cvar_10_usd": float(np.sort(van)[:n_peores].mean()),
+        "prob_van_negativo": float((van < 0).mean()),
+        "van_std_usd": float(van.std(ddof=1)),
+    }
+
+
+def analizar_sobol_revision(
+    n_base: int = 256,
+    n_simulaciones: int = 1_000,
+    semilla: int = 42,
+    ruta_salida: Path | str | None = None,
+    num_resamples: int = 100,
+) -> pd.DataFrame:
+    """
+    Sobol (S1 y ST con IC95 bootstrap, `num_resamples` remuestreos) sobre
+    PROBLEMA_SOBOL_REVISION para las métricas de METRICAS_REVISION, todas de
+    las mismas N * (8 + 2) evaluaciones. Guarda los índices (columna
+    `metrica`) y las evaluaciones crudas (`*_evaluaciones.parquet`).
+    """
+    problema = PROBLEMA_SOBOL_REVISION
+    muestra = sobol_sample.sample(problema, n_base, calc_second_order=False, seed=semilla)
+    total = muestra.shape[0]
+    print(f"[revisión] {total} evaluaciones (N={n_base} x {problema['num_vars'] + 2})...", flush=True)
+    salidas = np.empty((total, len(METRICAS_REVISION)))
+    inicio = time.time()
+    paso = max(1, total // 20)
+    for i, fila in enumerate(muestra):
+        r = evaluar_revision(dict(zip(problema["names"], fila)), n_simulaciones, semilla)
+        salidas[i] = [r[m] for m in METRICAS_REVISION]
+        if (i + 1) % paso == 0 or (i + 1) == total:
+            print(f"[revisión] {i + 1}/{total} ({time.time() - inicio:.0f}s)", flush=True)
+
+    ruta_salida = Path(ruta_salida) if ruta_salida is not None else RUTA_SOBOL_REVISION
+    ruta_salida.parent.mkdir(parents=True, exist_ok=True)
+    pd.DataFrame(np.column_stack([muestra, salidas]),
+                 columns=problema["names"] + list(METRICAS_REVISION)).to_parquet(
+        ruta_salida.with_name(ruta_salida.stem + "_evaluaciones.parquet"))
+    combinado = indices_sobol(problema, salidas, METRICAS_REVISION, semilla, num_resamples)
+    combinado.to_parquet(ruta_salida)
+    print(f"Guardado en {ruta_salida}", flush=True)
+    return combinado
+
+
+def indices_sobol(
+    problema: dict, salidas: np.ndarray, metricas, semilla: int = 42, num_resamples: int = 100
+) -> pd.DataFrame:
+    """S1, ST y sus IC95 (semiancho bootstrap) por métrica, formato largo."""
+    resultados = []
+    for j, metrica in enumerate(metricas):
+        ind = sobol_analyze.analyze(
+            problema, np.ascontiguousarray(salidas[:, j]), calc_second_order=False,
+            print_to_console=False, seed=semilla, num_resamples=num_resamples,
+        )
+        resultados.append(pd.DataFrame({
+            "parametro": problema["names"],
+            "S1": ind["S1"], "S1_conf": ind["S1_conf"],
+            "ST": ind["ST"], "ST_conf": ind["ST_conf"],
+            "metrica": metrica,
+        }))
+    return pd.concat(resultados, ignore_index=True)

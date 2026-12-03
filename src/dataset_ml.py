@@ -257,6 +257,42 @@ def generar_dataset_train_test(
     return df_train, df_test
 
 
+
+# ---------------------------------------------------------------------------
+# Dataset de la revisión del director (2026-12): bayesiano + TCR
+# ---------------------------------------------------------------------------
+
+def generar_dataset_revision(
+    n_puntos: int, semilla: int, n_simulaciones: int = 1_000, semilla_mc: int = 42,
+    verbose: bool = True,
+) -> pd.DataFrame:
+    """
+    LHS sobre las 8 variables de PROBLEMA_SOBOL_REVISION (src/sensibilidad.py;
+    sin superficie ni tendencia de precio, tasa fija en 14,23 %) y una corrida
+    de `evaluar_revision` por punto (precio bayesiano, factor_ars barrido,
+    `n_simulaciones` simulaciones antitéticas). `semilla` es la del diseño
+    LHS; la del Monte Carlo (`semilla_mc`) queda fija entre puntos, igual
+    que en Sobol. `desplazamiento_cosecha` se guarda ya discretizado
+    (-1 / 0 / 1).
+    """
+    from src.sensibilidad import (
+        METRICAS_REVISION, PROBLEMA_SOBOL_REVISION, _discretizar_desplazamiento, evaluar_revision,
+    )
+
+    nombres = PROBLEMA_SOBOL_REVISION["names"]
+    inf = [b[0] for b in PROBLEMA_SOBOL_REVISION["bounds"]]
+    sup = [b[1] for b in PROBLEMA_SOBOL_REVISION["bounds"]]
+    muestra = qmc.scale(qmc.LatinHypercube(d=len(nombres), seed=semilla).random(n_puntos), inf, sup)
+    df = pd.DataFrame(muestra, columns=nombres)
+    df["desplazamiento_cosecha"] = _discretizar_desplazamiento(df["desplazamiento_cosecha"])
+    salidas, inicio = [], time.time()
+    paso = max(1, n_puntos // 20)
+    for i, fila in df.iterrows():
+        salidas.append(evaluar_revision(fila.to_dict(), n_simulaciones, semilla_mc))
+        if verbose and ((i + 1) % paso == 0 or (i + 1) == n_puntos):
+            print(f"  [lhs {semilla}] {i + 1}/{n_puntos} ({time.time() - inicio:.0f}s)", flush=True)
+    return pd.concat([df, pd.DataFrame(salidas)[list(METRICAS_REVISION)]], axis=1)
+
 if __name__ == "__main__":
     from pathlib import Path
 

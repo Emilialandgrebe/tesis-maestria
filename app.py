@@ -7,10 +7,12 @@ Secciones:
 - Distribución del VAN al año 20 (histograma + métricas).
 - Trayectoria por año (fan charts P10/P50/P90 de producción, precio, ingreso y VAN).
 - Sensibilidad de Sobol (tornados de ST del VAN medio y del CVaR 10 %,
-  pre-calculados con el precio bayesiano en
-  `data/processed/sobol_indices_bayes.parquet`, superficie fija en 120 ha --
-  NO se recalcula en vivo).
-- Comparación de los tres escenarios de precio a los parámetros del sidebar.
+  pre-calculados con el precio bayesiano + tipo de cambio real en
+  `data/processed/sobol_indices_revision.parquet`, revisión del director:
+  8 variables, tasa 14,23 % y 120 ha fijas -- NO se recalcula en vivo).
+- Comparación de los tres escenarios de precio a los parámetros del sidebar
+  (en modo bayesiano, los regímenes exportador / mixto / importador) y la
+  tabla de escenarios bayesianos pre-calculada (`outputs/tabla9_bayes.csv`).
 
 El sidebar incluye los dos interruptores fiscales del Excel: traslado de
 quebrantos (encendido por defecto, caso base) y activación del OPEX
@@ -45,12 +47,22 @@ if str(_RAIZ) not in sys.path:
 from src.costos import ParametrosCostos  # noqa: E402
 from src.monte_carlo import ParametrosMC, resumen_financiero, run_monte_carlo  # noqa: E402
 from src.modelo_v2 import cargar_modelo_v2  # noqa: E402
+from src.precio_bayesiano import ParametrosPrecioBayes  # noqa: E402
 from src.precio_estocastico import precio_retornos_estres  # noqa: E402
 
 SEMILLA = 42  # fija, igual que el default del motor (reproducibilidad)
 ESCENARIOS = ["pesimista", "base", "optimista"]
 COLOR_ESCENARIO = {"pesimista": "#C44E52", "base": "#4C72B0", "optimista": "#55A868"}
-RUTA_SOBOL = _RAIZ / "data" / "processed" / "sobol_indices_bayes.parquet"
+RUTA_SOBOL = _RAIZ / "data" / "processed" / "sobol_indices_revision.parquet"
+RUTA_TABLA9 = _RAIZ / "outputs" / "tabla9_bayes.csv"
+# En modo bayesiano el escenario fija el régimen de la mezcla del nivel mu
+# (src/precio_bayesiano.py; paridades 2,5 / 4,0 USD/kg verde desde la
+# revisión del director, 2026-12).
+_REGIMEN = {
+    "pesimista": "exportador (w = 1; E[μ] = 2,5)",
+    "base": "mixto (w = 0,5; E[μ] = 3,25)",
+    "optimista": "importador (w = 0; E[μ] = 4,0)",
+}
 _NOMBRE_PRECIO = {
     "ar1": "AR(1) en niveles",
     "ar1_retornos": "AR(1) retornos (estrés)",
@@ -75,6 +87,8 @@ _NOMBRE_PARAMETRO = {
     "precision_factor_calor": "Precisión del factor de calor",
     "peso_exportacion": "Peso de la paridad de exportación (w)",
     "factor_ars": "Tipo de cambio real (costos en pesos)",
+    "rendimiento_plena_kg_ha": "Rendimiento a plena producción",
+    "desplazamiento_cosecha": "Año de primera cosecha (−1/0/+1)",
 }
 _NOMBRE_METRICA = {"van_neto_medio_usd": "VAN medio", "cvar_10_usd": "CVaR 10%"}
 
@@ -279,21 +293,6 @@ with st.sidebar:
         ),
     )
 
-    escenario = st.selectbox(
-        "Escenario de precio", options=ESCENARIOS, index=1,
-        help=(
-            "Nivel de precio ancla (USD/kg verde, lo que paga la procesadora "
-            "por el pistacho recién cosechado, con pelón): pesimista 2,5, base "
-            "4 y optimista 5,5 USD/kg verde (Excel v2, bloque 9). La finca no "
-            "procesa: no hay conversión a seco ni maquila. La venta en seco "
-            "con cáscara queda como alternativa. El modelo probabilístico que "
-            "genera la trayectoria de precio alrededor de ese ancla se elige "
-            "abajo, en 'Modelo de precio'. En el modelo bayesiano el escenario "
-            "fija el peso w de la paridad de exportación: pesimista w = 1 "
-            "(nivel medio 2,5), base 0,5 (4) y optimista 0 (5,5)."
-        ),
-    )
-
     modo_precio = st.selectbox(
         "Modelo de precio", options=["ar1", "bayesiano", "ar1_retornos", "triangular"], index=0,
         format_func=lambda m: {
@@ -311,13 +310,32 @@ with st.sidebar:
             "niveles, pero phi y sigma se sortean por simulación de la "
             "posterior de FRED (phi mediana 0,87, IC90 0,73–0,98: admite raíz "
             "unitaria) y el nivel de largo plazo es una mezcla de la paridad "
-            "de exportación (~2,5 USD/kg verde) y la de importación (~5,5), con peso w "
-            "según el escenario. "
+            "de exportación (~2,5 USD/kg verde) y la de importación (~4,0), con peso w "
+            "según el régimen (exportador w = 1, mixto 0,5, importador 0). "
             "AR(1) sobre retornos: el desvío no revierte y la dispersión del "
             "año 20 duplica el rango histórico; se usa como estrés. "
             "Triangular: ESCENARIOS_PRECIO, independiente por año sin "
             "memoria -- el modelo naive anterior, disponible acá solo como "
             "comparación explícita."
+        ),
+    )
+
+    escenario = st.selectbox(
+        "Régimen de precio (bayesiano)" if modo_precio == "bayesiano" else "Escenario de precio",
+        options=ESCENARIOS, index=1,
+        format_func=(lambda e: _REGIMEN[e]) if modo_precio == "bayesiano" else str,
+        help=(
+            "Nivel de precio ancla (USD/kg verde, lo que paga la procesadora "
+            "por el pistacho recién cosechado, con pelón): pesimista 2,5, base "
+            "4 y optimista 5,5 USD/kg verde (Excel v2, bloque 9). La finca no "
+            "procesa: no hay conversión a seco ni maquila. La venta en seco "
+            "con cáscara queda como alternativa. El modelo probabilístico que "
+            "genera la trayectoria de precio alrededor de ese ancla se elige "
+            "arriba, en 'Modelo de precio'. En el modelo bayesiano se elige el "
+            "régimen, que fija el peso w de la paridad de exportación: "
+            "exportador w = 1 (nivel medio 2,5), mixto 0,5 (3,25) e importador "
+            "0 (4,0). El 5,5 queda solo como escenario determinístico "
+            "('mercado protegido') del AR(1)."
         ),
     )
 
@@ -343,12 +361,9 @@ with st.sidebar:
         format_func=lambda t: _pct(t, 2),
         help=(
             "Tasa real en USD (hoja Tasa del Excel v2: 14,23%). En el Sobol "
-            "con el precio bayesiano (caso base en verde, rango 10–18%, 120 ha "
-            "fijas) pesa poco en el VAN medio (S_T ≈ 0,08; dominan el peso de "
-            "la paridad w, 0,68, y el tipo de cambio real, 0,22) y algo más en "
-            "el CVaR 10% (≈ 0,18): en la cola mala los flujos son negativos "
-            "casi todos los años, y una tasa más alta achica su valor "
-            "presente."
+            "de la revisión del director (pestaña Sensibilidad) la tasa queda "
+            "fija en 14,23%: es un supuesto de la evaluación, no una "
+            "incertidumbre del proyecto."
         ),
     )
 
@@ -532,6 +547,13 @@ with tab_fan:
     )
     fan = res["fan"]
     trayectoria_excel = cargar_modelo_v2().trayectoria_precio(escenario, len(fan))
+    etiqueta_nivel = "Nivel del Excel"
+    if modo_precio == "bayesiano":
+        # El régimen bayesiano revierte a E[mu], no al precio del Excel.
+        trayectoria_excel = np.where(
+            trayectoria_excel > 0,
+            ParametrosPrecioBayes(escenario=escenario, venta_verde=True).nivel_esperado(), 0.0)
+        etiqueta_nivel = "Nivel esperado E[μ]"
     primer_año_precio = int(fan.index[np.argmax(trayectoria_excel > 0)])
     paneles = (
         ("prod", "Producción", "kg verdes/ha", 1.0),
@@ -549,7 +571,7 @@ with tab_fan:
                 con_precio = años >= primer_año_precio
                 ax.plot(
                     años[con_precio], trayectoria_excel[con_precio], color="#C44E52",
-                    linestyle="--", linewidth=1.5, label="Nivel del Excel",
+                    linestyle="--", linewidth=1.5, label=etiqueta_nivel,
                 )
             else:
                 _fan_chart(ax, fan, prefijo, titulo, ylabel, escala)
@@ -574,15 +596,17 @@ with tab_sobol:
 
         st.caption(
             "Índices de Sobol **totales (ST)** pre-calculados con el precio "
-            "bayesiano (`src/sensibilidad.py`, `analizar_sobol_bayes`; no se "
-            "recalculan en vivo), sobre dos métricas de las mismas 2.304 "
-            "evaluaciones (N = 256, 1.000 simulaciones cada una): el **VAN "
-            "medio** y el **CVaR 10%** (promedio del VAN en el 10% peor de las "
-            "simulaciones, una medida del riesgo de cola). Una sola corrida: el "
-            "escenario solo fija el peso w de la paridad, así que w se barre "
-            "en [0, 1]. Barras de error = IC bootstrap (`ST_conf`). La "
-            "superficie está fija en 120 ha: es una decisión de inversión, no "
-            "una incertidumbre."
+            "bayesiano + tipo de cambio real (`src/sensibilidad.py`, "
+            "`analizar_sobol_revision`; no se recalculan en vivo), sobre dos "
+            "métricas de las mismas 2.560 evaluaciones (N = 256, 8 variables, "
+            "1.000 simulaciones cada una): el **VAN medio** y el **CVaR 10%** "
+            "(promedio del VAN en el 10% peor de las simulaciones). Variables: "
+            "peso w de la paridad de exportación (0–1), rendimiento a plena "
+            "producción (2.000–4.000 kg verdes/ha), tipo de cambio real "
+            "(0,8–1,2), recargo de CAPEX (±20%), κ de frío y de calor (5–30), "
+            "P(año bajo | alto) (0,50–0,80) y año de primera cosecha (−1/0/+1). "
+            "Barras de error = IC 95% bootstrap (`ST_conf`). Tasa fija en "
+            "14,23% y superficie en 120 ha."
         )
         st.info(
             "**Clima y vecería dan ≈ 0** porque Sobol varía sus PARÁMETROS "
@@ -595,7 +619,7 @@ with tab_sobol:
         )
         if modo_precio != "bayesiano":
             st.info(
-                "Estos índices se calcularon con el precio bayesiano: no "
+                "Estos índices se calcularon con el precio bayesiano + TCR: no "
                 "reflejan el 'Modelo de precio' elegido en el sidebar ni sus "
                 "otras opciones (caso base: venta en verde, quebrantos sí, "
                 "activación no, sin estrés climático)."
@@ -658,7 +682,7 @@ with tab_cmp:
         v = cmp[e]["van"] / 1e6
         ax.hist(
             v, bins=60, density=True, histtype="step", linewidth=1.8,
-            color=COLOR_ESCENARIO[e], label=e,
+            color=COLOR_ESCENARIO[e], label=_REGIMEN[e] if modo_precio == "bayesiano" else e,
         )
         ax.axvline(float(np.mean(v)), color=COLOR_ESCENARIO[e], linestyle=":", linewidth=1.2)
     ax.axvline(0, color="black", linewidth=1.0, alpha=0.6)
@@ -672,7 +696,7 @@ with tab_cmp:
     col_perdida = f"P(pérdida > {_usd(UMBRAL_PERDIDA_USD)})"
     tabla = pd.DataFrame(
         {
-            "Escenario": ESCENARIOS,
+            "Escenario": [_REGIMEN[e] if modo_precio == "bayesiano" else e for e in ESCENARIOS],
             "VAN medio (USD)": [metricas_cmp[e]["van_medio"] for e in ESCENARIOS],
             "VAN mediano (USD)": [metricas_cmp[e]["van_mediano"] for e in ESCENARIOS],
             "Probabilidad de VAN negativo": [metricas_cmp[e]["prob_van_neg"] for e in ESCENARIOS],
@@ -702,3 +726,28 @@ with tab_cmp:
         "proyecto no alcanza la tasa exigida. TIR mediana sin las simulaciones "
         "sin TIR definida (columna de la derecha)."
     )
+
+    st.subheader("Escenarios bayesianos (pre-calculados, Tabla 9)")
+    if not RUTA_TABLA9.exists():
+        st.warning(f"No se encontró `{RUTA_TABLA9.relative_to(_RAIZ)}`: correr `scripts/tabla9_bayes.py`.")
+    else:
+        t9 = pd.read_csv(RUTA_TABLA9)
+        st.caption(
+            "Escenario base en verde, 120 ha, tasa 14,23%, 10.000 simulaciones "
+            "antitéticas, semilla 42 (`scripts/tabla9_bayes.py`). De a) a b) "
+            "cambia la forma del proceso; de b) a c) entra la incertidumbre de "
+            "φ y σ; de c) a d), la del nivel μ dentro del régimen importador; "
+            "de d) a f), la mezcla de regímenes (paridades 2,5 / 4,0 USD/kg verde)."
+        )
+        t9 = t9.rename(columns={
+            "especificacion": "Especificación", "tcr": "Tipo de cambio real",
+            "van_medio": "VAN medio", "p5": "P5", "p50": "P50", "p95": "P95",
+            "desvio": "Desvío", "p_van_neg": "P(VAN<0)", "cvar_10": "CVaR 10%",
+            "tir_mediana": "TIR mediana",
+        })
+        usd = ["VAN medio", "P5", "P50", "P95", "Desvío", "CVaR 10%"]
+        st.dataframe(
+            t9.style.format({**{c: _num for c in usd}, "P(VAN<0)": _pct,
+                             "TIR mediana": lambda v: _pct(v, 2)}),
+            use_container_width=True, hide_index=True,
+        )
