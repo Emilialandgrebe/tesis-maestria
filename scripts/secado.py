@@ -11,9 +11,18 @@ caso base (`ParametrosMC(deterministico=True)`), con
 Factores: 0,50 (2:1, el actual de la tesis), 0,43 (2,3:1) y 0,33 (3:1).
 
 Columnas: VAN, TIR, precio seco de equilibrio (el precio plano del seco,
-años 7-20, que hace VAN = 0) y precio de equilibrio operativo del año 12
-(OPEX del año / kg secos vendidos). Se agrega el caso base en verde como
-referencia.
+años 7-20, que hace VAN = 0) y, en dos versiones, kg vendidos/ha y precio
+de equilibrio operativo (OPEX / kg vendidos):
+
+- `..._anio12_veceria_alta`: año 12 del flujo del Excel. Su curva trae la
+  vecería adentro y el año 12 es de carga alta (0,90 de la plena
+  producción).
+- `..._promedio_meseta_12_20`: promedio de los años 12-20 (curva media
+  7,8 / 9 = 0,8667 = MESETA_PRODUCCION, la de Monte Carlo). El precio de
+  equilibrio es OPEX total 12-20 / kg vendidos totales 12-20 (el precio
+  plano que cubre el OPEX de la meseta en conjunto).
+
+Se agrega el caso base en verde como referencia.
 
 Salida: outputs/secado_conversion.csv
 
@@ -67,16 +76,21 @@ def _tir(costos: ParametrosCostos, df: pd.DataFrame) -> float:
 def fila(nombre: str, costos: ParametrosCostos, c: float | None) -> dict:
     df = _corrida(costos)
     precio_ref = float(df.loc[df["año"] == 12, "precio_usd_kg"].iloc[0])
+    meseta = df[df["año"].between(12, 20)]
     return {
         "alternativa": nombre,
         "kg_seco_por_kg_verde": c,
         "precio_referencia_usd_kg": precio_ref,
-        "kg_vendidos_ha_anio12": float(df.loc[df["año"] == 12, "produccion_kg_vendidos"].iloc[0])
-        / costos.hectareas,
+        "kg_vendidos_ha_anio12_veceria_alta": float(
+            df.loc[df["año"] == 12, "produccion_kg_vendidos"].iloc[0]) / costos.hectareas,
+        "kg_vendidos_ha_promedio_meseta_12_20": float(
+            meseta["produccion_kg_vendidos"].mean()) / costos.hectareas,
         "van_usd": float(df["van_neto_usd"].iloc[-1]),
         "tir_real": _tir(costos, df),
         "precio_equilibrio_van0_usd_kg": brentq(lambda p: _van(costos, p), 0.1, 100.0, xtol=1e-6),
-        "precio_equilibrio_operativo_anio12_usd_kg": float(precio_equilibrio(df, 12).iloc[0]),
+        "precio_equilibrio_operativo_anio12_veceria_alta_usd_kg": float(precio_equilibrio(df, 12).iloc[0]),
+        "precio_equilibrio_operativo_promedio_meseta_12_20_usd_kg": float(
+            meseta["opex_usd"].sum() / meseta["produccion_kg_vendidos"].sum()),
     }
 
 
