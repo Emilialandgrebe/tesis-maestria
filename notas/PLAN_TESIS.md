@@ -2275,6 +2275,20 @@ Semilla 42 y 10.000 simulaciones antitéticas salvo indicación.
   alternativa en seco (Excel = motor): base −3.237.445,66 (TIR −2,37 %),
   pesimista −3.843.632,63, optimista −2.671.993,39 (antes −1,49 / −2,51 /
   −0,47 M). El caso base en verde no cambia (−2.836.458,08).
+- **Sobol con umbral de frío y tendencia** (2026-12-04): los kappa de frío y
+  calor (ST ≈ 0: ruido independiente año a año, no mueve la media del
+  factor) se reemplazan por el umbral sin penalidad de frío, Uniforme(720;
+  1.015) h < 7 °C mayo-septiembre (piso 47 porciones, Calvo et al. 2024,
+  INTA; techo 58 porciones, Pope 2014 en Ferguson; relación del sitio
+  horas = −518,8 + 26,42 × porciones, r 0,69, `scripts/porciones_frio.py`),
+  con el severo a −200 h y SIN renormalizar el rendimiento ideal, y por la
+  pendiente de la tendencia de frío, Uniforme(−11,92; +3,82) h/año (calor
+  sin tendencia). ST VAN medio: rendimiento 0,32, TCR 0,20, cosecha 0,19, w
+  0,17, CAPEX 0,15, umbral 0,014, tendencia 0,009. ST CVaR: TCR 0,37, CAPEX
+  0,25, rendimiento 0,20, cosecha 0,12, w 0,10, umbral 0,010, tendencia
+  0,006. LightGBM R² 0,991 / 0,992. Frontera: VAN medio < 0 en todo el
+  dominio; máximo −2,27 M (central, umbral 998,7 h) y −1,01 M (favorable,
+  umbral 720 h, tendencia +3,82); dataset LHS: máximo −1,17 M.
 
 ### Paso 7 — próximos pasos (anotados 2026-11-19, sin implementar)
 

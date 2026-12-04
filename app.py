@@ -85,6 +85,8 @@ _NOMBRE_PARAMETRO = {
     "p_bajo_si_alto": "Vecería: P(año bajo | alto)",
     "precision_factor_frio": "Precisión del factor de frío",
     "precision_factor_calor": "Precisión del factor de calor",
+    "umbral_frio_sin_penalidad": "Umbral de frío sin penalidad (requerimiento del cultivar)",
+    "pendiente_tendencia_frio": "Tendencia de horas de frío (h/año)",
     "peso_exportacion": "Peso de la paridad de exportación (w)",
     "factor_ars": "Tipo de cambio real (costos en pesos)",
     "rendimiento_plena_kg_ha": "Rendimiento a plena producción",
@@ -603,19 +605,23 @@ with tab_sobol:
             "(promedio del VAN en el 10% peor de las simulaciones). Variables: "
             "peso w de la paridad de exportación (0–1), rendimiento a plena "
             "producción (2.000–4.000 kg verdes/ha), tipo de cambio real "
-            "(0,8–1,2), recargo de CAPEX (±20%), κ de frío y de calor (5–30), "
+            "(0,8–1,2), recargo de CAPEX (±20%), umbral de frío sin penalidad "
+            "(720–1.015 h < 7 °C), tendencia de horas de frío (−11,92 a +3,82 h/año), "
             "P(año bajo | alto) (0,50–0,80) y año de primera cosecha (−1/0/+1). "
             "Barras de error = IC 95% bootstrap (`ST_conf`). Tasa fija en "
             "14,23% y superficie en 120 ha."
         )
         st.info(
-            "**Clima y vecería dan ≈ 0** porque Sobol varía sus PARÁMETROS "
-            "(precisión de los factores de frío y calor, persistencia de la "
-            "vecería), no el clima año a año. El clima y la vecería de cada año "
-            "sí están dentro de cada simulación, y su efecto se promedia en las "
-            "1.000 simulaciones de cada evaluación: su peso en la dispersión "
-            "del VAN se ve en la descomposición de varianza (clima ~5%, "
-            "vecería ~3% en el caso base), no en estos índices."
+            "**El clima pesa poco (ST ≈ 0,01) y la vecería ≈ 0.** Sobol varía "
+            "PARÁMETROS persistentes: el umbral de frío sin penalidad "
+            "(requerimiento del cultivar, 720–1.015 h; mueve el rendimiento "
+            "esperado entre ~3.310 y ~2.970 kg/ha) y la tendencia de horas de "
+            "frío (IC95 de Sen), además de la persistencia de la vecería. Su "
+            "rango de efecto sobre el VAN (~±0,2 M USD) es chico frente al del "
+            "rendimiento, el TCR o el CAPEX. El clima y la vecería de cada año "
+            "sí están dentro de cada simulación; su peso en la dispersión del "
+            "VAN se ve en la descomposición de varianza (clima ~2,5 %, vecería "
+            "~1,5 % con bayes importador + TCR), no en estos índices."
         )
         if modo_precio != "bayesiano":
             st.info(

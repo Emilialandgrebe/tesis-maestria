@@ -152,7 +152,21 @@ ESCENARIOS_PRECIO: dict[str, tuple[float, float, float]] = {
 # integrándolas contra la calibración climática de arriba.
 # ---------------------------------------------------------------------------
 
-def _media_factor_frio(horas: np.ndarray) -> np.ndarray:
+# Ancho de la zona de penalidad moderada del frío (umbral sin penalidad -
+# umbral severo), fijo: el severo se mueve con el umbral.
+ANCHO_ZONA_FRIO = 200.0
+# Rango del umbral sin penalidad en el Sobol de la revisión (h < 7 °C,
+# mayo-septiembre, ERA5-Land): piso 720 h = 47 porciones de frío (Calvo et
+# al., 2024, INTA, Kerman en San Juan), techo 1.015 h = 58 porciones (Pope,
+# 2014, citado en Ferguson), traducidos con la relación del sitio
+# horas = -518,8 + 26,42 x porciones (1990-2024, r = 0,69).
+RANGO_UMBRAL_FRIO_SIN_PENALIDAD = (720.0, 1015.0)
+RELACION_HORAS_PORCIONES = {"intercepto": -518.8, "pendiente": 26.42, "r": 0.688}
+# IC95 de Sen de la tendencia de horas de frío (h/año), 1990-2024.
+RANGO_PENDIENTE_TENDENCIA_FRIO = (-11.92, 3.82)
+
+
+def _media_factor_frio(horas: np.ndarray, umbral: float = _HORAS_FRIO_MEDIA) -> np.ndarray:
     """
     Función de transferencia: horas de frío acumuladas → factor de rendimiento
     ESPERADO (media determinística; el ruido biológico se agrega después con
@@ -172,9 +186,15 @@ def _media_factor_frio(horas: np.ndarray) -> np.ndarray:
     - >= 998.7 hs : año típico o mejor, sin penalidad (factor = 1.00)
     - 798.7–998.7 hs: penalidad lineal moderada (0.70–1.00)
     - < 798.7 hs  : año con déficit severo, penalidad fuerte (0.40–0.70)
+
+    `umbral` (revisión del director, 2026-12): umbral sin penalidad; el
+    severo se mueve con él (umbral - 200 h, ancho fijo). Default: la media
+    histórica del sitio. Lo fija `ParametrosMC.umbral_frio_sin_penalidad`
+    (Sobol de la revisión: Uniforme(720; 1.015) h, requerimiento de frío de
+    Kerman; ver RANGO_UMBRAL_FRIO_SIN_PENALIDAD).
     """
-    CENTRO = _HORAS_FRIO_MEDIA
-    ANCHO = 200.0  # mismo ancho de zona moderada que la función original
+    CENTRO = float(umbral)
+    ANCHO = ANCHO_ZONA_FRIO  # mismo ancho de zona moderada que la función original
     UMBRAL_SEVERO = CENTRO - ANCHO  # 798.7
     return np.clip(
         np.where(
@@ -427,6 +447,16 @@ class ParametrosMC:
     # robustez (correr True vs. False y comparar), no como calibración.
     correlacionar_frio_calor: bool = False
 
+    # Umbral sin penalidad del factor de frío (h < 7 °C, mayo-septiembre);
+    # el severo es umbral - 200 h. Default: media histórica del sitio, que
+    # es también la calibración de RENDIMIENTO_IDEAL_KG_HA: cambiarlo NO
+    # renormaliza el rendimiento ideal (mueve el rendimiento esperado).
+    umbral_frio_sin_penalidad: float = _HORAS_FRIO_MEDIA
+    # Pendiente continua de la tendencia de horas de frío (h/año), aplicada
+    # como en el modo de estrés (desde ANIO_FIN_SERIE_CLIMATICA, sin
+    # renormalizar); calor sin tendencia. Excluyente con `estres_climatico`.
+    pendiente_tendencia_frio: float = 0.0
+
     # Escenario de estrés climático (ver PENDIENTES_ESTRES_CLIMATICO): las
     # medias de frío y calor se desplazan año a año según la tendencia de
     # Sen extrapolada desde 2024, sin renormalizar el rendimiento ideal.
@@ -655,6 +685,18 @@ def medias_climaticas(params: ParametrosMC) -> tuple[np.ndarray, np.ndarray]:
     T = params.n_años
     frio = np.full((1, T), float(params.horas_frio_media))
     calor = np.full((1, T), float(params.calor_verano_media))
+    if params.umbral_frio_sin_penalidad <= ANCHO_ZONA_FRIO:
+        raise ValueError(
+            f"umbral_frio_sin_penalidad debe superar {ANCHO_ZONA_FRIO} h (umbral severo > 0); "
+            f"recibido {params.umbral_frio_sin_penalidad!r}"
+        )
+    años_desde_serie = (
+        params.anio_cero_proyecto + np.arange(1, T + 1) - ANIO_FIN_SERIE_CLIMATICA
+    ).reshape(1, T)
+    if params.pendiente_tendencia_frio != 0.0:
+        if params.estres_climatico:
+            raise ValueError("pendiente_tendencia_frio y estres_climatico son excluyentes")
+        frio = frio + params.pendiente_tendencia_frio * años_desde_serie
     if params.estres_climatico:
         if params.estres_variante not in PENDIENTES_ESTRES_CLIMATICO:
             raise ValueError(
@@ -662,9 +704,6 @@ def medias_climaticas(params: ParametrosMC) -> tuple[np.ndarray, np.ndarray]:
                 f"recibido {params.estres_variante!r}"
             )
         pend = PENDIENTES_ESTRES_CLIMATICO[params.estres_variante]
-        años_desde_serie = (
-            params.anio_cero_proyecto + np.arange(1, T + 1) - ANIO_FIN_SERIE_CLIMATICA
-        ).reshape(1, T)
         frio = frio + pend["horas_frio"] * años_desde_serie
         calor = calor + pend["calor_verano"] * años_desde_serie
     return frio, calor
@@ -819,7 +858,7 @@ def simulate_yields_antitetico(params: ParametrosMC, rng: np.random.Generator) -
             media_calor, params.calor_verano_std,
             CORR_HORAS_FRIO_TMAX_VERANO, n, T, rng,
         )
-        media_ff = _media_factor_frio(horas)
+        media_ff = _media_factor_frio(horas, params.umbral_frio_sin_penalidad)
         alpha_ff, beta_ff = _alpha_beta_por_media(media_ff, params.precision_factor_frio)
         u_frio = _generar_uniformes_antiteticos(n, (T,), rng)
         factor_frio = beta_dist.ppf(u_frio, alpha_ff, beta_ff)
@@ -831,7 +870,7 @@ def simulate_yields_antitetico(params: ParametrosMC, rng: np.random.Generator) -
     else:
         u_horas = _generar_uniformes_antiteticos(n, (T,), rng)
         horas = norm.ppf(u_horas, loc=media_frio, scale=params.horas_frio_std)
-        media_ff = _media_factor_frio(horas)
+        media_ff = _media_factor_frio(horas, params.umbral_frio_sin_penalidad)
 
         alpha_ff, beta_ff = _alpha_beta_por_media(media_ff, params.precision_factor_frio)
         u_frio = _generar_uniformes_antiteticos(n, (T,), rng)
@@ -943,14 +982,14 @@ def simulate_yields(params: ParametrosMC, rng: np.random.Generator) -> np.ndarra
             media_calor, params.calor_verano_std,
             CORR_HORAS_FRIO_TMAX_VERANO, (n, T), rng,
         )
-        media_ff = _media_factor_frio(horas)
+        media_ff = _media_factor_frio(horas, params.umbral_frio_sin_penalidad)
         factor_frio = _muestrear_beta_por_media(media_ff, params.precision_factor_frio, rng)
 
         media_fc = _media_factor_calor(tmax_verano)
         factor_calor = _muestrear_beta_por_media(media_fc, params.precision_factor_calor, rng)
     else:
         horas = rng.normal(media_frio, params.horas_frio_std, (n, T))
-        media_ff = _media_factor_frio(horas)
+        media_ff = _media_factor_frio(horas, params.umbral_frio_sin_penalidad)
         factor_frio = _muestrear_beta_por_media(media_ff, params.precision_factor_frio, rng)
 
         tmax_verano = rng.normal(media_calor, params.calor_verano_std, (n, T))

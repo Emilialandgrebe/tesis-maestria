@@ -318,10 +318,16 @@ def test_evaluar_revision_y_discretizacion():
                                   [-1, -1, 0, 0, 1, 1])
     assert PROBLEMA_SOBOL_REVISION["num_vars"] == len(PROBLEMA_SOBOL_REVISION["names"]) == 8
     base = dict(peso_exportacion=0.0, rendimiento_plena_kg_ha=3000, factor_ars=1.0, capex_extra_pct=0.0,
-                precision_factor_frio=15, precision_factor_calor=15, p_bajo_si_alto=0.65,
+                umbral_frio_sin_penalidad=998.7, pendiente_tendencia_frio=0.0, p_bajo_si_alto=0.65,
                 desplazamiento_cosecha=0.0)
     r = evaluar_revision(base, n_simulaciones=200)
     assert r["cvar_10_usd"] < r["van_neto_medio_usd"] < 0
     # Más rendimiento y menos CAPEX suben el VAN medio.
     mejor = evaluar_revision({**base, "rendimiento_plena_kg_ha": 4000, "capex_extra_pct": -0.2}, 200)
     assert mejor["van_neto_medio_usd"] > r["van_neto_medio_usd"]
+    # Menor requerimiento de frío y tendencia positiva suben el VAN medio;
+    # tendencia negativa lo baja.
+    frio_bajo = evaluar_revision({**base, "umbral_frio_sin_penalidad": 720.0, "pendiente_tendencia_frio": 3.82}, 200)
+    assert frio_bajo["van_neto_medio_usd"] > r["van_neto_medio_usd"]
+    seco = evaluar_revision({**base, "pendiente_tendencia_frio": -11.92}, 200)
+    assert seco["van_neto_medio_usd"] < r["van_neto_medio_usd"]

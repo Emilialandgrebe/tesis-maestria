@@ -493,6 +493,15 @@ def analizar_sobol_bayes(
 # - factor_ars: tipo de cambio real sobre los costos en pesos.
 # - capex_extra_pct: recargo simétrico sobre todo el CAPEX (capex_factor =
 #   1 + pct).
+# - umbral_frio_sin_penalidad: requerimiento de frío del cultivar (h < 7 °C,
+#   mayo-septiembre), Uniforme(720; 1.015) h; el severo se mueve con él
+#   (-200 h) y el rendimiento ideal NO se renormaliza (ver
+#   RANGO_UMBRAL_FRIO_SIN_PENALIDAD en src/monte_carlo.py).
+# - pendiente_tendencia_frio: tendencia de horas de frío (h/año) en el IC95
+#   de Sen, aplicada como en el modo de estrés; calor sin tendencia.
+#   (Hasta 2026-12-04 estas dos posiciones eran los kappa de frío y calor,
+#   5-30, con S1 y ST ~ 0: su ruido es independiente año a año y no mueve
+#   la media del factor.)
 # - desplazamiento_cosecha: año de la primera cosecha -1 / 0 / +1. Es
 #   DISCRETA: Sobol la muestrea continua en [-1,5; 1,5] y se redondea
 #   (`_discretizar_desplazamiento`), así cada valor tiene probabilidad 1/3.
@@ -503,8 +512,8 @@ PROBLEMA_SOBOL_REVISION: dict = {
         "rendimiento_plena_kg_ha",
         "factor_ars",
         "capex_extra_pct",
-        "precision_factor_frio",
-        "precision_factor_calor",
+        "umbral_frio_sin_penalidad",
+        "pendiente_tendencia_frio",
         "p_bajo_si_alto",
         "desplazamiento_cosecha",
     ],
@@ -513,8 +522,8 @@ PROBLEMA_SOBOL_REVISION: dict = {
         [2000.0, 4000.0],
         [0.8, 1.2],
         [-0.20, 0.20],
-        [5.0, 30.0],
-        [5.0, 30.0],
+        [720.0, 1015.0],
+        [-11.92, 3.82],
         [0.50, 0.80],
         [-1.5, 1.5],
     ],
@@ -548,8 +557,8 @@ def evaluar_revision(valores: dict, n_simulaciones: int = 1_000, semilla: int = 
         hectareas=HECTAREAS_PLAN,
         rendimiento_plena=RENDIMIENTO_IDEAL_KG_HA
         * float(valores["rendimiento_plena_kg_ha"]) / RENDIMIENTO_VALIDADO_KG_HA,
-        precision_factor_frio=float(valores["precision_factor_frio"]),
-        precision_factor_calor=float(valores["precision_factor_calor"]),
+        umbral_frio_sin_penalidad=float(valores["umbral_frio_sin_penalidad"]),
+        pendiente_tendencia_frio=float(valores["pendiente_tendencia_frio"]),
         p_bajo_si_alto=float(valores["p_bajo_si_alto"]),
         semilla=semilla,
         capex_opex_estocastico=False,

@@ -13,10 +13,11 @@ Datos: data/processed/dataset_ml_revision_{train,test}.parquet
    discretización del desplazamiento de cosecha), para comparar con el
    Sobol directo (N = 256).
 4. Frontera de viabilidad: grilla w x rendimiento con el resto en su valor
-   central (TCR 1, recargo de CAPEX 0, kappa 15 / 15, P(bajo|alto) 0,65,
-   sin desplazamiento) y, en un segundo panel, en su extremo favorable
-   (TCR 0,8, CAPEX -20 %, kappa 30 / 30, P(bajo|alto) 0,50, cosecha un año
-   antes); curvas VAN medio = 0 y CVaR 10 % = 0 donde existen.
+   central = caso base (TCR 1, recargo de CAPEX 0, umbral de frío 998,7 h,
+   sin tendencia de frío, P(bajo|alto) 0,65, sin desplazamiento) y, en un
+   segundo panel, en su extremo favorable (TCR 0,8, CAPEX -20 %, umbral
+   720 h, tendencia +3,82 h/año, P(bajo|alto) 0,50, cosecha un año antes);
+   curvas VAN medio = 0 y CVaR 10 % = 0 donde existen.
 
 Salidas:
   outputs/sustitutos_revision_metricas.csv
@@ -64,12 +65,12 @@ N_SOBOL_SUSTITUTO = 2**14
 FEATURES = PROBLEMA_SOBOL_REVISION["names"]
 OBJETIVOS = {"van_neto_medio_usd": "VAN medio", "cvar_10_usd": "CVaR 10 %"}
 CENTRO = {
-    "factor_ars": 1.0, "capex_extra_pct": 0.0, "precision_factor_frio": 15.0,
-    "precision_factor_calor": 15.0, "p_bajo_si_alto": 0.65, "desplazamiento_cosecha": 0,
+    "factor_ars": 1.0, "capex_extra_pct": 0.0, "umbral_frio_sin_penalidad": 998.7,
+    "pendiente_tendencia_frio": 0.0, "p_bajo_si_alto": 0.65, "desplazamiento_cosecha": 0,
 }
 FAVORABLE = {
-    "factor_ars": 0.8, "capex_extra_pct": -0.20, "precision_factor_frio": 30.0,
-    "precision_factor_calor": 30.0, "p_bajo_si_alto": 0.50, "desplazamiento_cosecha": -1,
+    "factor_ars": 0.8, "capex_extra_pct": -0.20, "umbral_frio_sin_penalidad": 720.0,
+    "pendiente_tendencia_frio": 3.82, "p_bajo_si_alto": 0.50, "desplazamiento_cosecha": -1,
 }
 CONTEXTOS = {"central": CENTRO, "favorable": FAVORABLE}
 DIR_PROC = RAIZ / "data" / "processed"
@@ -188,8 +189,8 @@ def figura_frontera(df: pd.DataFrame, train: pd.DataFrame, ruta: Path) -> None:
     lim = float(np.abs(df["van_neto_medio_usd"]).max()) / 1e6
     fig, ejes = plt.subplots(1, 2, figsize=(14, 5.8), sharey=True)
     titulos = {
-        "central": "Resto en su valor central\n(TCR 1; CAPEX 0 %; κ 15/15; P(bajo|alto) 0,65; cosecha año 7)",
-        "favorable": "Resto en su extremo favorable\n(TCR 0,8; CAPEX −20 %; κ 30/30; P(bajo|alto) 0,50; cosecha año 6)",
+        "central": "Resto en su valor central\n(TCR 1; CAPEX 0 %; umbral de frío 998,7 h; sin tendencia; P(bajo|alto) 0,65; cosecha año 7)",
+        "favorable": "Resto en su extremo favorable\n(TCR 0,8; CAPEX −20 %; umbral de frío 720 h; tendencia +3,82 h/año; P(bajo|alto) 0,50; cosecha año 6)",
     }
     for ax, (ctx, titulo) in zip(ejes, titulos.items()):
         im = _panel(ax, df[df["contexto"] == ctx], titulo, lim)

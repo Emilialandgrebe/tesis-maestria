@@ -18,7 +18,8 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from scipy.stats import beta
+from scipy import integrate
+from scipy.stats import beta, norm
 
 RAIZ = Path(__file__).resolve().parents[1]
 if str(RAIZ) not in sys.path:
@@ -52,6 +53,26 @@ if __name__ == "__main__":
         v[f"beta_media1_kappa{k}_beta"] = float(b)
         v[f"beta_media1_kappa{k}_media"] = float(beta.mean(a, b))
         v[f"beta_media1_kappa{k}_desvio"] = float(beta.std(a, b))
+    # Umbral de frío y tendencia del Sobol de la revisión (2026-12-04):
+    # rangos, ancho fijo de la zona moderada y relación horas-porciones del
+    # sitio (ERA5-Land 1990-2024, porciones del modelo dinámico entre el 3/5
+    # y el 15/8, horas < 7 °C mayo-septiembre).
+    v["umbral_frio_sin_penalidad_inf_h"], v["umbral_frio_sin_penalidad_sup_h"] = m.RANGO_UMBRAL_FRIO_SIN_PENALIDAD
+    v["ancho_zona_frio_h"] = m.ANCHO_ZONA_FRIO
+    v["pendiente_tendencia_frio_inf_h_anio"], v["pendiente_tendencia_frio_sup_h_anio"] = m.RANGO_PENDIENTE_TENDENCIA_FRIO
+    rel = m.RELACION_HORAS_PORCIONES
+    v["relacion_horas_porciones_intercepto"] = rel["intercepto"]
+    v["relacion_horas_porciones_pendiente"] = rel["pendiente"]
+    v["relacion_horas_porciones_r"] = rel["r"]
+    for pf in (39.95, 47.0, 54.0, 58.0, 65.0):
+        v[f"horas_equivalentes_{pf:g}_porciones"] = rel["intercepto"] + rel["pendiente"] * pf
+    for u in (*m.RANGO_UMBRAL_FRIO_SIN_PENALIDAD, m._HORAS_FRIO_MEDIA):
+        e = integrate.quad(lambda h: float(m._media_factor_frio(np.array([h]), u)[0])
+                           * norm.pdf(h, m._HORAS_FRIO_MEDIA, m._HORAS_FRIO_STD),
+                           m._HORAS_FRIO_MEDIA - 6 * m._HORAS_FRIO_STD,
+                           m._HORAS_FRIO_MEDIA + 6 * m._HORAS_FRIO_STD)[0]
+        v[f"E_factor_frio_umbral_{u:g}"] = e
+        v[f"rendimiento_esperado_umbral_{u:g}_kg_ha"] = m.RENDIMIENTO_VALIDADO_KG_HA * e / v["E_factor_frio"]
     g = pd.read_csv(RAIZ / "outputs" / "grilla_viabilidad_verde.csv")
     for p in (7.0, 7.5):
         f = g[(g["rendimiento_kg_verde_ha"] == 4000) & (g["precio_verde_usd_kg"] == p)].iloc[0]

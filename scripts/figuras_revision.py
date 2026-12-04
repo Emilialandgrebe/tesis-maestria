@@ -43,8 +43,8 @@ NOMBRE = {
     "rendimiento_plena_kg_ha": "Rendimiento a plena producción",
     "factor_ars": "Tipo de cambio real (costos en pesos)",
     "capex_extra_pct": "Recargo de CAPEX (±20 %)",
-    "precision_factor_frio": "κ frío",
-    "precision_factor_calor": "κ calor",
+    "umbral_frio_sin_penalidad": "Umbral de frío sin penalidad (720–1.015 h)",
+    "pendiente_tendencia_frio": "Tendencia de horas de frío (IC95 de Sen)",
     "p_bajo_si_alto": "Vecería: P(año bajo | alto)",
     "desplazamiento_cosecha": "Año de primera cosecha (−1/0/+1)",
 }
