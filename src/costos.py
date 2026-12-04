@@ -114,7 +114,8 @@ class ParametrosCostos:
         ingresos        = kg vendidos * precio recibido
         maquila         = costo por kg seco * kg vendidos
 
-    En el Excel: conversión B71 = 1,00 (el rendimiento ya es seco) y
+    En el Excel: conversión B71 = 0,50 (relación 2:1, extremo favorable;
+    rango 0,33-0,50; hasta 2026-12-04 valía 1,00) y
     precio al productor apagado (B72 = 0, `precio_al_productor=False`),
     porque los precios del bloque 6 (5 / 7 / 9 USD/kg seco) ya son al
     productor. La maquila de pelado y secado (0,40 USD/kg seco) la paga la
@@ -197,7 +198,7 @@ class ParametrosCostos:
     @property
     def factor_kg_vendidos(self) -> float:
         """kg vendidos por kg de rendimiento (Producción!8): 1 en venta en
-        verde; si no, el factor de conversión (1,00 en la alternativa en seco), o 1 si
+        verde; si no, el factor de conversión (0,50 en el Excel), o 1 si
         está apagada."""
         if self.venta_verde or not self.convertir_a_seco:
             return 1.0

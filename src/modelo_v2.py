@@ -14,7 +14,7 @@ constantes 2026:
   paga la procesadora por kg verde recién cosechado, con pelón, 2,5 / 4 /
   5,5 USD/kg verde;
 - SECO con cáscara al productor (bloque 6; alternativa, venta_verde = 0):
-  5 / 7 / 9 USD/kg seco, junto con el bloque 8 (conversión 1,00 y
+  5 / 7 / 9 USD/kg seco, junto con el bloque 8 (conversión 0,50 y
   proporción al productor apagada, `src/costos.py`).
 
 Todas las series anuales se devuelven indexadas por año del proyecto 1..20

@@ -2269,6 +2269,12 @@ Semilla 42 y 10.000 simulaciones antitéticas salvo indicación.
 - **Secado** (`scripts/secado.py`): conversión 0,50 / 0,43 / 0,33 → VAN
   −3,24 / −3,51 / −3,92 M, TIR −2,4 / −6,0 / −16,0 %, precio seco para VAN =
   0: 19,45 / 22,55 / 29,26 USD/kg seco.
+- **Excel, B71 = 0,50** (2026-12-04): la conversión verde → seco de la
+  alternativa en seco pasa de 1,00 (kg verdes leídos como secos) a 0,50
+  (2:1, extremo favorable; rango 0,33-0,50), con nota en la celda. VAN de la
+  alternativa en seco (Excel = motor): base −3.237.445,66 (TIR −2,37 %),
+  pesimista −3.843.632,63, optimista −2.671.993,39 (antes −1,49 / −2,51 /
+  −0,47 M). El caso base en verde no cambia (−2.836.458,08).
 
 ### Paso 7 — próximos pasos (anotados 2026-11-19, sin implementar)
 

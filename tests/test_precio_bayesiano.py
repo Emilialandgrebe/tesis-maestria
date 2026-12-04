@@ -170,7 +170,7 @@ def test_factor_ars_solo_toca_costos_en_pesos():
     # Con factor 1 no cambia (VAN de control del Excel, alternativa en seco).
     p = ParametrosMC(n_simulaciones=1, deterministico=True)
     van = resumen_financiero(run_monte_carlo(p, base), base)["van_neto_usd"].iloc[0]
-    assert van == pytest.approx(-1_487_137.36, rel=1e-6)
+    assert van == pytest.approx(-3_237_445.66, rel=1e-6)
 
 
 def test_factor_ars_reproduce_sensibilidad_en_verde():

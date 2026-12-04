@@ -15,10 +15,12 @@ activación no. VAN base -2.836.458,08, pesimista -3.713.633,54 y optimista
 (exportados por `scripts/importar_modelo_v2.py`).
 
 Alternativa: venta en SECO con cáscara (B78 = 0, bloques 6 y 8): los
-3.000 kg/ha leídos como secos (conversión B71 = 1,00), precios al
-productor 5 / 7 / 9 USD/kg seco (B72 = 0) y maquila de pelado y secado
-(0,40 USD/kg seco). VAN base -1.487.137,36, pesimista -2.512.883,25 y
-optimista -468.952,76.
+3.000 kg verdes/ha convertidos a seco con B71 = 0,50 (relación 2:1, extremo
+favorable; rango 0,33-0,50; 1.500 kg secos/ha), precios al productor
+5 / 7 / 9 USD/kg seco (B72 = 0) y maquila de pelado y secado (0,40 USD/kg
+seco). VAN base -3.237.445,66 (TIR -2,37 %), pesimista -3.843.632,63 y
+optimista -2.671.993,39. Hasta 2026-12-04 B71 valía 1,00 (kg verdes leídos
+como secos; VAN base -1.487.137,36).
 
 Plan original: venta_verde = 0, los dos interruptores del bloque 8
 apagados y la
@@ -67,12 +69,12 @@ TOLERANCIA_RELATIVA = 0.01
 _RUNNERS = [run_monte_carlo, run_monte_carlo_antitetico, run_monte_carlo_precio_historico]
 
 # Alternativa: venta en seco con cáscara (B78 = 0; Flujo!B5 con
-# Supuestos!B22 = 1/2/3). Si cambian los precios del bloque 6, la
-# conversión (B71) o la maquila, hay que volver a tomarlos.
+# Supuestos!B22 = 1/2/3, B71 = 0,50). Si cambian los precios del bloque 6,
+# la conversión (B71) o la maquila, hay que volver a tomarlos.
 VAN_VENTA_SECO_USD = {
-    "pesimista": -2_512_883.25,
-    "base": -1_487_137.36,
-    "optimista": -468_952.76,
+    "pesimista": -3_843_632.63,
+    "base": -3_237_445.66,
+    "optimista": -2_671_993.39,
 }
 # Caso base: venta en verde a la procesadora (B78 = 1). Si cambian los
 # precios en verde (bloque 9), hay que volver a tomarlos.
@@ -186,12 +188,13 @@ def test_interruptores_fiscales_coinciden_con_excel():
 
 def test_base_de_ingresos_coincide_con_excel():
     """Caso base en verde: el Excel está guardado con venta en verde (B78 =
-    1); el bloque 8 de la alternativa en seco queda con conversión 1,00
-    (B71) y precio al productor apagado (B72 = 0). Los defaults del motor
-    son los del Excel: sin conversión ni maquila."""
+    1); el bloque 8 de la alternativa en seco queda con conversión 0,50
+    (B71, relación 2:1) y precio al productor apagado (B72 = 0). Los
+    defaults del motor son los del Excel: en verde, sin conversión ni
+    maquila."""
     supuestos = cargar_modelo_v2().supuestos
     assert supuestos["venta_verde"] == 1
-    assert supuestos["factor_conversion_seco"] == 1.0
+    assert supuestos["factor_conversion_seco"] == 0.5
     assert supuestos["precio_al_productor"] == 0
     defaults = ParametrosCostos()
     assert defaults.venta_verde is True
@@ -290,14 +293,14 @@ def test_precio_equilibrio_coincide_con_excel(referencia):
 def test_kilos_y_precio_coinciden_con_produccion_excel():
     """Año 12 del Excel (hoja Producción, 324.000 kg). Caso base en verde:
     se venden los 324.000 kg verdes a 4 USD/kg verde, ingresos 1.296.000.
-    Alternativa en seco: los mismos 324.000 kg leídos como secos con
-    cáscara, a 7 USD/kg al productor, ingresos 2.268.000."""
+    Alternativa en seco: los 324.000 kg verdes x 0,50 (B71) = 162.000 kg
+    secos con cáscara, a 7 USD/kg al productor, ingresos 1.134.000."""
     seco, _, _ = _corrida_deterministica(run_monte_carlo, n_simulaciones=1, venta_verde=False)
     año12 = seco.set_index("año").loc[12]
     assert año12["rendimiento_kg_ha"] * 120 == pytest.approx(324_000)
-    assert año12["produccion_kg_vendidos"] == pytest.approx(324_000)
+    assert año12["produccion_kg_vendidos"] == pytest.approx(162_000)
     assert año12["precio_usd_kg"] == pytest.approx(7.0)
-    assert año12["ingreso_usd"] == pytest.approx(2_268_000)
+    assert año12["ingreso_usd"] == pytest.approx(1_134_000)
 
     verde, _, _ = _corrida_deterministica(run_monte_carlo, n_simulaciones=1)
     año12 = verde.set_index("año").loc[12]

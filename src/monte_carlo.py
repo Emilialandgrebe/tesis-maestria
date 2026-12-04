@@ -1117,8 +1117,9 @@ def simulate_revenue(
     Caso base (`costos.venta_verde=True`): los factores valen 1, el
     rendimiento se lee como kg verdes y `prices_usd_kg` es el precio en
     verde. Alternativa en seco (`venta_verde=False`): `yields_kg_ha` en kg
-    secos con cáscara, `prices_usd_kg` el precio al productor del seco y los
-    factores del bloque 8 (conversión 1,00, proporción apagada) valen 1.
+    verdes, convertidos a kg secos con cáscara con el factor del bloque 8
+    (0,50 en el Excel); `prices_usd_kg` es el precio al productor del seco y
+    la proporción al productor está apagada (factor 1).
 
     Retorna
     -------
