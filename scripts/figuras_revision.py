@@ -5,6 +5,12 @@
   (data/processed/sobol_indices_revision.parquet), con el ST del Sobol sobre
   el sustituto (N = 2^14, outputs/sobol_sustituto_revision.csv) si existe.
 
+- outputs/figuras/07b_descomposicion_varianza_bayes_tcr.png: fracción de la
+  varianza del VAN por fuente con precio bayesiano importador + TCR
+  (outputs/descomposicion_varianza_base_precio_bayes_importador_fracciones.csv).
+  Mismo estilo, tamaño (300 dpi), paleta y escala que la 07
+  (scripts/figuras_tesis_2.py), para poder compararlas.
+
 (La figura 10, fan chart, la genera scripts/tabla9_bayes.py, y la frontera
 de viabilidad scripts/sustitutos_revision.py.)
 
@@ -84,7 +90,49 @@ def tornado(salida: Path) -> None:
     plt.close(fig)
 
 
+def _coma(x: float, d: int = 0) -> str:
+    return f"{x:,.{d}f}".replace(",", "X").replace(".", ",").replace("X", ".").replace("-", "−")
+
+
+def descomposicion_bayes_tcr(ruta: Path) -> None:
+    """Réplica de la figura 07 (`scripts/figuras_tesis_2.py::fig_descomposicion`)
+    con la corrida bayes importador + TCR; agrega la fuente TCR."""
+    d = pd.read_csv(RAIZ / "outputs" / "descomposicion_varianza_base_precio_bayes_importador_fracciones.csv")
+    nombres = {"precio": "Precio", "tcr": "TCR", "opex": "OPEX", "plantas": "Falla de plantas",
+               "clima": "Clima", "veceria": "Vecería"}
+    d = d.sort_values("fraccion_al_quitar", ascending=False)
+    x = np.arange(len(d))
+    w = 0.38
+    fig, ax = plt.subplots(figsize=(9, 4.8))
+    for desplaz, col, etiqueta, color in (
+        (-w / 2, "fraccion_al_quitar", "Al quitar la fuente (1 − Var sin / Var total)", "#2C5F8A"),
+        (w / 2, "fraccion_sola", "Con la fuente sola (Var sola / Var total)", "#8FB3D9"),
+    ):
+        val = d[col].to_numpy() * 100
+        err = np.vstack([val - d[f"{col}_ic95_inf"] * 100, d[f"{col}_ic95_sup"] * 100 - val])
+        ax.bar(x + desplaz, val, w, yerr=err, color=color, label=etiqueta,
+               error_kw=dict(ecolor="#555555", capsize=3, lw=1))
+        for xi, v, e in zip(x + desplaz, val, err[1]):
+            ax.text(xi, v + e + 1.0, _coma(v, 1), ha="center", fontsize=8)
+    ax.set_xticks(x, d["fuente"].map(nombres))
+    ax.set_ylabel("Fracción de la varianza del VAN (%)")
+    ax.set_ylim(0, 85)
+    ax.yaxis.set_major_formatter(ticker.FuncFormatter(lambda v, _: _coma(v, 0)))
+    ax.set_title("Descomposición de la varianza del VAN por fuente de riesgo "
+                 "(caso base verde, bayes importador + TCR)", fontsize=10)
+    ax.legend(fontsize=8)
+    ax.grid(axis="y", linestyle=":", alpha=0.5)
+    fig.text(0.99, -0.01, "10.000 simulaciones antitéticas por corrida; precio bayesiano régimen importador "
+             "(w = 0) y tipo de cambio real estocástico; barras de error: IC 95 % bootstrap "
+             "(scripts/descomponer_varianza.py).", ha="right", va="top", fontsize=7.5, color="#555555",
+             wrap=True)
+    fig.savefig(ruta, dpi=300, bbox_inches="tight")
+    plt.close(fig)
+
+
 if __name__ == "__main__":
-    ruta = RAIZ / "outputs" / "figuras" / "tornado_sobol_revision.png"
-    tornado(ruta)
-    print(f"Guardado en {ruta}")
+    dir_fig = RAIZ / "outputs" / "figuras"
+    for nombre, funcion in (("tornado_sobol_revision.png", tornado),
+                            ("07b_descomposicion_varianza_bayes_tcr.png", descomposicion_bayes_tcr)):
+        funcion(dir_fig / nombre)
+        print(f"Guardado en {dir_fig / nombre}")
