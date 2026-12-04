@@ -55,9 +55,9 @@ if __name__ == "__main__":
     g = pd.read_csv(RAIZ / "outputs" / "grilla_viabilidad_verde.csv")
     for p in (7.0, 7.5):
         f = g[(g["rendimiento_kg_verde_ha"] == 4000) & (g["precio_verde_usd_kg"] == p)].iloc[0]
-        v[f"grilla_4000kg_{p:g}usd_p_van_neg"] = f["p_van_negativo"]
-        v[f"grilla_4000kg_{p:g}usd_van_medio"] = f["van_medio_usd"]
-        v[f"grilla_4000kg_{p:g}usd_van_mediano"] = f["van_mediano_usd"]
+        v[f"grilla_4000kg_{p:g}usd_verde_p_van_neg"] = f["p_van_negativo"]
+        v[f"grilla_4000kg_{p:g}usd_verde_van_medio"] = f["van_medio_usd"]
+        v[f"grilla_4000kg_{p:g}usd_verde_van_mediano"] = f["van_mediano_usd"]
     df = pd.Series(v, name="valor").rename_axis("parametro").reset_index()
     df.to_csv(RAIZ / "outputs" / "valores_confirmados.csv", index=False)
     pd.set_option("display.max_rows", 200)
